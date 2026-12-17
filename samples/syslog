@@ -1,0 +1,4 @@
+Dec 17 09:00:01 web01 systemd[1]: Started Daily cleanup.
+Dec 17 09:14:22 web01 nginx[812]: [error] upstream timed out
+Dec 17 09:30:10 web01 kernel: Out of memory: Killed process 2211 (java)
+Dec 17 09:41:55 web01 kernel: app[3001]: segfault at 0 ip 0000 sp 0000 error 4

@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Server Health Monitoring & Troubleshooting Toolkit
+set -uo pipefail
+ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+CONF=${SHMT_CONF:-$ROOT/config/toolkit.conf}
+[[ -r $CONF ]] || { echo "Config not found: $CONF" >&2; exit 3; }
+source "$CONF"
+source "$ROOT/lib/common.sh"
+for m in "$ROOT"/modules/*.sh; do source "$m"; done
+
+summary() { printf '\nSummary: %d warning(s), %d failure(s)\n' "$WARNINGS" "$FAILURES"; }
+# Exit codes: 0 healthy, 1 warnings, 2 failures
+status() { (( FAILURES )) && return 2; (( WARNINGS )) && return 1; return 0; }
+run_all() { run_health; run_services; run_network; run_logs; summary; }
+
+run_report() {
+  local f
+  mkdir -p "$REPORT_DIR" || return 3
+  f="$REPORT_DIR/report-$(date +%Y%m%d-%H%M%S).txt"
+  R='' G='' Y='' B='' N=''
+  run_all >"$f" 2>&1
+  echo "Report saved: $f"
+  tail -n 1 "$f"
+}
+
+watch_loop() {
+  local s=${1:-10}
+  [[ $s =~ ^[1-9][0-9]*$ ]] || { echo "Interval must be a positive number" >&2; return 3; }
+  while true; do clear; WARNINGS=0; FAILURES=0; run_health; summary; sleep "$s"; done
+}
+
+menu() {
+  local c a s
+  while true; do
+    printf '\n1) Health  2) Network  3) Logs  4) Services  5) Troubleshoot  6) Report  q) Quit\n'
+    read -rp "Choice: " c || break
+    WARNINGS=0; FAILURES=0
+    case $c in
+      1) run_health ;;
+      2) run_network ;;
+      3) run_logs ;;
+      4) run_services ;;
+      5) read -rp "cpu|memory|disk|network|service: " a
+         s=''; [[ $a == service ]] && read -rp "Service name: " s
+         run_troubleshoot "$a" "$s" ;;
+      6) run_report ;;
+      q) break ;;
+      *) echo "Invalid choice" ;;
+    esac
+  done
+}
+
+usage() {
+  cat <<USAGE
+Usage: shmt [command]
+  health | network | services      run one check
+  logs [AUTH_LOG] [SYS_LOG]        analyse logs
+  all                              run every check
+  report                           save a full report
+  watch [SECONDS]                  live health view
+  troubleshoot TOPIC [NAME]        cpu, memory, disk, network, service
+  menu                             interactive menu (default)
+USAGE
+}
+
+cmd=${1:-menu}; shift || true
+case $cmd in
+  health) run_health; summary; status ;;
+  network) run_network; summary; status ;;
+  services) run_services; summary; status ;;
+  logs) run_logs "$@"; summary; status ;;
+  all) run_all; status ;;
+  report) run_report; status ;;
+  watch) watch_loop "$@" ;;
+  troubleshoot) run_troubleshoot "$@" ;;
+  menu) menu ;;
+  -h|--help|help) usage ;;
+  *) usage >&2; exit 3 ;;
+esac
